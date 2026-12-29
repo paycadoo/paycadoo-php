@@ -67,8 +67,10 @@ final class WebhookVerifier
 
     /**
      * `<order id>:<order status>`, the only thing that identifies a delivery. The same change
-     * is delivered more than once, and the deliveries do not differ. Save this key with one
-     * atomic write before you do anything else, and skip a delivery whose key is already there.
+     * is delivered more than once, and the deliveries do not differ. Read the order first, then
+     * save this key with one atomic write in the same transaction as your own changes, and
+     * change nothing when the key is already there. A key saved earlier loses the event when
+     * the rest fails.
      */
     public static function eventKey(array $event): string
     {

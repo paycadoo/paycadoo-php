@@ -23,7 +23,7 @@ final class Orders
     }
 
     /**
-     * Creates an order. Never repeated on its own: after a timeout the order may exist, and
+     * Creates an order. Never repeated on its own: after an error the order may exist, and
      * a second attempt could be a second order. Use `createIdempotent` instead.
      *
      * An `id` or `merchantId` already taken fails with `ORDER_ALREADY_EXISTS`.

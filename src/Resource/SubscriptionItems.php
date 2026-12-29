@@ -87,6 +87,10 @@ final class SubscriptionItems
             if ($value === null || $value === '' || ($isId && !is_string($value) && !is_int($value))) {
                 throw new ConfigException("Paycadoo subscriptions->items->end got no value for `{$name}`");
             }
+            if ($isId) {
+                // The API takes only text, and an id from a database is often an integer.
+                $filter[$name] = (string) $value;
+            }
         }
         if (!isset($filter['externalId']) && !isset($filter['subscriptionId'])) {
             throw new ConfigException('Paycadoo subscriptions->items->end needs `externalId` or `subscriptionId`');

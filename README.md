@@ -101,10 +101,10 @@ A missing key, a wrong value or a misspelled option throws a `ConfigException` b
 `subscriptions->calculatePrice`, which saves nothing. The wait between attempts is random and grows; a
 `Retry-After` of the server has priority. No wait goes past `totalTimeoutMs`.
 
-**Writes are sent once.** After a timeout a write may or may not have been applied, so check before you
-send it again. `'idempotent' => true` in the options of a call lets the client repeat it, when you know
-that is safe. `payments->create` is the exception: only an [idempotency key](#starting-a-payment) allows
-a repeat there.
+**Writes are sent once.** After a timeout, a broken connection, a `5xx` or an answer that cannot be read, a
+write may or may not have been applied, so check before you send it again. `'idempotent' => true` in the
+options of a call lets the client repeat it, when you know that is safe. `payments->create` is the
+exception: only an [idempotency key](#starting-a-payment) allows a repeat there.
 
 ## Orders
 
@@ -214,18 +214,29 @@ one it sends the request once, and the package never makes up a key for you.
   payment.
 - Any error with a `getPaymentId()`: that payment exists. The client never repeats such a request.
 
-**When you do not know the outcome**, after a `TimeoutException`, a `NetworkException` or a `5xx`, the
-buyer may still be charged. Read the order before anything else:
+**When you do not know the outcome**, the buyer may still be charged. That is so after a
+`TimeoutException`, a `NetworkException`, a `5xx` and an answer that cannot be read (a plain
+`PaycadooException`), and after any error of a call that was repeated: the last answer says nothing about
+the earlier requests. Read the order before anything else:
 
 ```php
-use Paycadoo\Exception\NetworkException;
-use Paycadoo\Exception\TimeoutException;
+use Paycadoo\Exception\ConfigException;
+use Paycadoo\Exception\HttpException;
+use Paycadoo\Exception\PaycadooException;
 
 try {
     $result = $paycadoo->payments->create($input, ['idempotencyKey' => $attemptId]);
-} catch (TimeoutException | NetworkException $error) {
-    $payments = $paycadoo->orders->get($input['orderId'])['payments'];
-    // A PENDING or PAID one: wait for the webhook. Never call create() again with a new key here.
+} catch (ConfigException $error) {
+    throw $error; // nothing was sent
+} catch (PaycadooException $error) {
+    if ($error instanceof HttpException && $error->getStatus() < 500 && $error->getAttempts() === 1) {
+        throw $error; // refused, see the codes above
+    }
+
+    // The outcome is unknown. When this read fails too, it stays unknown.
+    $order = $paycadoo->orders->get($input['orderId']);
+    // A PENDING or PAID payment in $order['payments']: wait for the webhook.
+    // None: call create() again with the same $attemptId, never with a new one.
 }
 ```
 
@@ -329,7 +340,7 @@ All of them are in `Paycadoo\Exception` and extend `PaycadooException`, which ha
 | `HttpException` | The API answered with an error | `getStatus()`, `getErrorCode()`, `getDetails()`, `getPaymentId()`, `getBody()` |
 | `NetworkException` | No whole answer: DNS, TLS, a broken connection | |
 | `TimeoutException` | A time limit ran out | `getScope()`: `attempt` or `total`, `getTimeoutMs()` |
-| `PaycadooException` | A successful answer that cannot be read | |
+| `PaycadooException` | A successful answer that cannot be read; a write was most likely applied | |
 
 ```php
 use Paycadoo\ErrorCode;
@@ -360,33 +371,51 @@ Paycadoo sends a `POST` to `webhookUrl` when the state of an order changes.
 use Paycadoo\Webhook\WebhookVerifier;
 
 $verifier = new WebhookVerifier(getenv('PAYCADOO_WEBHOOK_SECRET')); // secret key of the project
+
+http_response_code(500); // until the work is done, so that any failure below brings the webhook back
+
 $result = $verifier->parse(file_get_contents('php://input'));
-
-http_response_code(200); // also for a rejected one, or it would keep coming back
-
 if (!$result->isOk()) {
     error_log('Paycadoo webhook rejected: ' . $result->getReason());
+    http_response_code(200); // it would be rejected again, so do not ask for it
     exit;
 }
-
 $event = $result->getEvent();
 
-// INSERT into a table with a unique key; false when the key was already there
-if (!saveOnce(WebhookVerifier::eventKey($event))) {
-    exit;
+// Before the key is saved: when this throws, the next delivery must not be skipped.
+$order = $paycadoo->orders->get($event['order']['id']);
+if ($order === null) {
+    throw new RuntimeException('Paycadoo order not found');
 }
 
-$order = $paycadoo->orders->get($event['order']['id']);
-// act on $order, not on the body of the webhook
+$db->beginTransaction(); // your PDO connection
+try {
+    // INSERT ... ON CONFLICT DO NOTHING (MySQL: INSERT IGNORE) into a table with a unique key;
+    // false when the key was already there
+    if (saveOnce($db, WebhookVerifier::eventKey($event))) {
+        updateShopOrder($db, $order); // your changes, from $order and not from the body of the webhook
+    }
+    $db->commit();
+} catch (Throwable $error) {
+    $db->rollBack(); // the key goes away together with your changes
+    throw $error;
+}
+
+http_response_code(200);
 ```
 
 - **`parse` never throws.** It takes the raw body or an array decoded from it. `getReason()` is
   `invalid_json`, `malformed` or `bad_signature`, and `getMessage()` says it in words.
 - **Deliveries repeat.** The same change comes at least twice and the deliveries do not differ. Save
-  `eventKey` with one atomic write, best in the same transaction as your own changes. A `SELECT` followed
-  by an `INSERT` lets two deliveries at the same moment through.
-- **Read the order again.** The signature covers only `type` and the order's `id`, `status`, `price` and
-  `currency`. Everything else in the body is unsigned.
+  `eventKey` with one atomic write, in the same transaction as your own changes. A `SELECT` followed by an
+  `INSERT` lets two deliveries at the same moment through, and a key saved before the work is done loses
+  the event when that work fails.
+- **Answer `200` only when you are done.** Any other status brings the webhook back. What cannot be rolled
+  back, an e-mail for one, belongs after the commit.
+- **Read the order again.** It can be newer than the event, so two different events may show you the same
+  paid order: make your changes only when your own record does not have them yet. The signature covers
+  only `type` and the order's `id`, `status`, `price` and `currency`. Everything else in the body is
+  unsigned.
 
 `Paycadoo\Webhook\Signature::compute($secret, $type, $order)` and
 `Signature::verify($secret, $type, $order, $signature)` do the signature alone, for your tests for example.

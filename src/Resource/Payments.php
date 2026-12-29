@@ -27,8 +27,9 @@ final class Payments
      *
      * Repeated on its own only with the option `idempotencyKey` (1 to 255 printable ASCII
      * characters), always under that same key. Without one it is sent once, whatever
-     * `idempotent` says: after a timeout the buyer may still be charged, so look at the
-     * `payments` of the order before you try again.
+     * `idempotent` says. After a timeout, a broken connection, a 5xx or an answer that cannot
+     * be read the buyer may still be charged, so look at the `payments` of the order before
+     * you try again.
      *
      * A payment the provider rejected at once is a result, not an exception: `status` of the
      * payment is `REJECTED` and `rejectReason` says why.

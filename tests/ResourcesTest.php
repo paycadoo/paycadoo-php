@@ -581,6 +581,22 @@ final class ResourcesTest extends TestCase
         self::assertSame($filter + ['endsAt' => self::DATE], $http->lastBody());
     }
 
+    public function testSendsIdsOfItemsToEndAsText(): void
+    {
+        $http = new FakeHttpClient(FakeHttpClient::json(['ended' => 1]));
+
+        $this->client($http)->subscriptions->items->end([
+            'externalId' => 7,
+            'subscriptionId' => 8,
+            'externalProductIds' => [9],
+        ]);
+
+        self::assertSame(
+            ['externalId' => '7', 'subscriptionId' => '8', 'externalProductIds' => ['9']],
+            $http->lastBody()
+        );
+    }
+
     public function testEndsNothingForAnEmptyListOfProducts(): void
     {
         $http = new FakeHttpClient(FakeHttpClient::json(['ended' => 2]));
