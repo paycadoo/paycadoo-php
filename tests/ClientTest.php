@@ -8,6 +8,7 @@ use Paycadoo\Client;
 use Paycadoo\Exception\ConfigException;
 use Paycadoo\Exception\PaycadooException;
 use Paycadoo\Http\ConnectionException;
+use Paycadoo\Http\Response;
 use Paycadoo\Tests\Support\FakeHttpClient;
 use PHPUnit\Framework\TestCase;
 
@@ -24,8 +25,22 @@ final class ClientTest extends TestCase
             new Client($options + ['apiKey' => self::KEY, 'httpClient' => $http]);
             self::fail('Expected an exception');
         } catch (ConfigException $error) {
-            self::assertStringNotContainsString(self::KEY, print_r($error, true));
+            self::assertStringNotContainsString(self::KEY, self::dump($error));
         }
+    }
+
+    /** The message and what the stack trace says about the calls inside this package. */
+    private static function dump(\Throwable $error): string
+    {
+        $dump = $error->getMessage();
+        foreach ($error->getTrace() as $frame) {
+            if (preg_match('/^Paycadoo\\\\(?!Tests)/', $frame['class'] ?? '') === 1) {
+                $dump .= print_r($frame, true);
+            }
+        }
+        self::assertStringContainsString('[function]', $dump);
+
+        return $dump;
     }
 
     public function badOptions(): array
@@ -80,19 +95,17 @@ final class ClientTest extends TestCase
     {
         $http = new FakeHttpClient(
             new ConnectionException('Failed for ' . self::KEY),
-            FakeHttpClient::error(400, 'X', ['echo' => self::KEY])
+            FakeHttpClient::error(400, 'X', ['echo' => self::KEY]),
+            new Response(200, [], '<html>' . self::KEY)
         );
         $client = new Client(['apiKey' => self::KEY, 'httpClient' => $http, 'retry' => ['attempts' => 1]]);
 
-        foreach ([1, 2] as $_) {
+        foreach ([1, 2, 3] as $_) {
             try {
                 $client->orders->get('o1');
                 self::fail('Expected an exception');
             } catch (PaycadooException $error) {
-                self::assertStringNotContainsString(self::KEY, $error->getMessage());
-                if ($error->getPrevious() === null) {
-                    self::assertStringNotContainsString(self::KEY, print_r($error, true));
-                }
+                self::assertStringNotContainsString(self::KEY, self::dump($error));
             }
         }
     }

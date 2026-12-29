@@ -13,6 +13,8 @@
     <php>
         <ini name="error_reporting" value="-1"/>
         <ini name="display_errors" value="1"/>
+        <!-- So that a test sees a secret in the arguments of a stack trace. -->
+        <ini name="zend.exception_ignore_args" value="0"/>
     </php>
     <testsuites>
         <testsuite name="paycadoo">

@@ -193,7 +193,7 @@ final class Transport
                 $context['requestId'] = $response->getHeader('x-request-id') ?: $requestId;
                 $status = $response->getStatus();
                 if ($status >= 200 && $status < 300) {
-                    return self::decode($response->getBody(), $call['returns'] ?? [], $context);
+                    return self::decode($response, $call['returns'] ?? [], $context);
                 }
 
                 $error = $this->httpError($response, $context);
@@ -297,9 +297,9 @@ final class Transport
     }
 
     /** @param array<string, string> $returns */
-    private static function decode(string $body, array $returns, array $context): array
+    private static function decode(Response $response, array $returns, array $context): array
     {
-        $data = json_decode($body, true);
+        $data = json_decode($response->getBody(), true);
         if (!is_array($data)) {
             throw new PaycadooException('Paycadoo returned a body that is not a JSON object', $context);
         }

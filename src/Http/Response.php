@@ -37,4 +37,10 @@ final class Response
     {
         return $this->body;
     }
+
+    /** Keeps the body out of dumps: it has data of buyers, and some proxies echo the API key in it. */
+    public function __debugInfo(): array
+    {
+        return ['status' => $this->status];
+    }
 }
