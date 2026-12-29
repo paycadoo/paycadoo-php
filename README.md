@@ -215,7 +215,7 @@ one it sends the request once, and the package never makes up a key for you.
 - Any error with a `getPaymentId()`: that payment exists. The client never repeats such a request.
 
 **When you do not know the outcome**, the buyer may still be charged. That is so after a
-`TimeoutException`, a `NetworkException`, a `5xx` and an answer that cannot be read (a plain
+`TimeoutException`, a `NetworkException`, a `5xx`, a `408` and an answer that cannot be read (a plain
 `PaycadooException`), and after any error of a call that was repeated: the last answer says nothing about
 the earlier requests. Read the order before anything else:
 
@@ -229,7 +229,8 @@ try {
 } catch (ConfigException $error) {
     throw $error; // nothing was sent
 } catch (PaycadooException $error) {
-    if ($error instanceof HttpException && $error->getStatus() < 500 && $error->getAttempts() === 1) {
+    $status = $error instanceof HttpException ? $error->getStatus() : 500;
+    if ($status < 500 && $status !== 408 && $error->getAttempts() === 1) {
         throw $error; // refused, see the codes above
     }
 
@@ -388,7 +389,10 @@ if ($order === null) {
     throw new RuntimeException('Paycadoo order not found');
 }
 
-$db->beginTransaction(); // your PDO connection
+// $db is your PDO connection. Before PHP 8 a failed query does not throw unless you ask for it,
+// and the key would be saved without the work.
+$db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$db->beginTransaction();
 try {
     updateShopOrder($db, $order); // copy status and amounts every time, they may change under one status
 
@@ -419,6 +423,8 @@ http_response_code(200);
   webhook, so two different webhooks may show you the same paid order.
 - **One status can come with new amounts.** A partial refund leaves the order `PAID`, so its key is not
   new. Copy the status and the amounts on every delivery, and keep only one-time work behind the key.
+  Two webhooks can be handled at the same moment: lock your record, and do not let an older read move it
+  back.
 - **Trust only what is signed.** The signature covers only `type` and the order's `id`, `status`, `price`
   and `currency`. Everything else in the body is unsigned.
 
