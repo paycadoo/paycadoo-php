@@ -390,10 +390,13 @@ if ($order === null) {
 
 $db->beginTransaction(); // your PDO connection
 try {
+    updateShopOrder($db, $order); // copy status and amounts every time, they may change under one status
+
+    // The key comes from the order just read, not from the webhook: a late one may already see it PAID.
     // INSERT ... ON CONFLICT DO NOTHING (MySQL: INSERT IGNORE) into a table with a unique key;
     // false when the key was already there
-    if (saveOnce($db, WebhookVerifier::eventKey($event))) {
-        updateShopOrder($db, $order); // your changes, from $order and not from the body of the webhook
+    if (saveOnce($db, WebhookVerifier::eventKey(['order' => $order])) && $order['status'] === 'PAID') {
+        queueShipment($db, $order); // work to be done once
     }
     $db->commit();
 } catch (Throwable $error) {
@@ -412,10 +415,12 @@ http_response_code(200);
   the event when that work fails.
 - **Answer `200` only when you are done.** Any other status brings the webhook back. What cannot be rolled
   back, an e-mail for one, belongs after the commit.
-- **Read the order again.** It can be newer than the event, so two different events may show you the same
-  paid order: make your changes only when your own record does not have them yet. The signature covers
-  only `type` and the order's `id`, `status`, `price` and `currency`. Everything else in the body is
-  unsigned.
+- **Read the order again** and count the key from what you have read. The order can be newer than the
+  webhook, so two different webhooks may show you the same paid order.
+- **One status can come with new amounts.** A partial refund leaves the order `PAID`, so its key is not
+  new. Copy the status and the amounts on every delivery, and keep only one-time work behind the key.
+- **Trust only what is signed.** The signature covers only `type` and the order's `id`, `status`, `price`
+  and `currency`. Everything else in the body is unsigned.
 
 `Paycadoo\Webhook\Signature::compute($secret, $type, $order)` and
 `Signature::verify($secret, $type, $order, $signature)` do the signature alone, for your tests for example.
