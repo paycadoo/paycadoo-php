@@ -79,6 +79,9 @@ $paycadoo = new Client([
 | `headers` | none | Added to every request |
 | `httpClient` | curl | Your own `Paycadoo\Http\HttpClient`, for tests or your own HTTP stack |
 
+Every request carries `User-Agent: paycadoo-php/<version>`. A `User-Agent` of your own in `headers`
+replaces it.
+
 Every method takes options of one call as its last argument: `timeoutMs`, `totalTimeoutMs`,
 `idempotent`, `headers`, `requestId`.
 

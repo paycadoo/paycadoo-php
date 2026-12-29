@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Paycadoo\Internal;
 
+use Composer\InstalledVersions;
 use Paycadoo\Exception\ConfigException;
 use Paycadoo\Exception\HttpException;
 use Paycadoo\Exception\NetworkException;
@@ -157,7 +158,7 @@ final class Transport
         if ($body !== null) {
             $headers['content-type'] = 'application/json';
         }
-        $headers += $options['headers'] + $this->headers + ['user-agent' => 'paycadoo-php'];
+        $headers += $options['headers'] + $this->headers + ['user-agent' => self::userAgent(self::installedVersion())];
 
         $timeoutMs = $options['timeoutMs'] ?? $this->timeoutMs;
         $totalTimeoutMs = $options['totalTimeoutMs'] ?? $this->totalTimeoutMs;
@@ -232,6 +233,20 @@ final class Transport
             }
             throw $error;
         }
+    }
+
+    /** `paycadoo-php/1.0.1`; only the name when the version is not known. */
+    public static function userAgent(?string $version): string
+    {
+        return 'paycadoo-php' . ($version === null ? '' : '/' . preg_replace('/^v(?=\d)/', '', $version));
+    }
+
+    /** `null` when Composer 2 did not install the package. */
+    private static function installedVersion(): ?string
+    {
+        return class_exists(InstalledVersions::class) && InstalledVersions::isInstalled('paycadoo/client')
+            ? InstalledVersions::getPrettyVersion('paycadoo/client')
+            : null;
     }
 
     /** @param mixed $endpoint */
