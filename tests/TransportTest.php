@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Paycadoo\Tests;
 
+use Composer\InstalledVersions;
 use Paycadoo\Exception\ConfigException;
 use Paycadoo\Exception\HttpException;
 use Paycadoo\Exception\NetworkException;
@@ -81,6 +82,43 @@ final class TransportTest extends TestCase
         self::assertSame('application/json', $headers['content-type']);
         self::assertSame('application/json', $headers['accept']);
         self::assertSame('https://api.paycadoo.com/v2/orders', $http->last()->getUrl());
+    }
+
+    public function testIntroducesItselfWithTheInstalledVersion(): void
+    {
+        $http = new FakeHttpClient(FakeHttpClient::json([]));
+
+        $this->transport($http)->request('GET', '/v2/orders');
+
+        $version = InstalledVersions::getPrettyVersion('paycadoo/client');
+        self::assertNotNull($version);
+        self::assertSame(Transport::userAgent($version), $http->last()->getHeaders()['user-agent']);
+    }
+
+    /**
+     * @dataProvider versions
+     */
+    public function testWritesTheVersionInTheUserAgent(?string $version, string $expected): void
+    {
+        self::assertSame($expected, Transport::userAgent($version));
+    }
+
+    public static function versions(): array
+    {
+        return [
+            'tag' => ['v1.0.1', 'paycadoo-php/1.0.1'],
+            'branch' => ['dev-main', 'paycadoo-php/dev-main'],
+            'unknown' => [null, 'paycadoo-php'],
+        ];
+    }
+
+    public function testSendsTheUserAgentOfTheCaller(): void
+    {
+        $http = new FakeHttpClient(FakeHttpClient::json([]));
+
+        $this->transport($http, ['headers' => ['User-Agent' => 'my-shop/2']])->request('GET', '/v2/orders');
+
+        self::assertSame('my-shop/2', $http->last()->getHeaders()['user-agent']);
     }
 
     public function testBuildsThePathAndTheQuery(): void
